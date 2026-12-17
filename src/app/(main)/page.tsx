@@ -655,6 +655,8 @@ export default function SaaSCommercialPortal() {
         phone: leadData.whatsapp,
         whatsapp: leadData.whatsapp,
         subdomain: cleanSub,
+        custom_domain: '',
+        paid_invoices: [],
         primary_color: leadData.primaryColor,
         button_color: leadData.primaryColor,
         active: true,

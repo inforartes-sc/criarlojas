@@ -388,6 +388,8 @@ export default function SuperAdminStores() {
         phone: newStoreData.whatsapp,
         whatsapp: newStoreData.whatsapp,
         subdomain: cleanSubdomain,
+        custom_domain: '',
+        paid_invoices: [],
         layout_model: newStoreData.layoutModel,
         primary_color: newStoreData.primaryColor,
         button_color: newStoreData.primaryColor,

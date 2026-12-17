@@ -278,7 +278,7 @@ export default function SettingsPage() {
       setFormData({
         name: data.name,
         subdomain: data.subdomain,
-        custom_domain: data.custom_domain || s.custom_domain || '',
+        custom_domain: data.custom_domain || '',
         logo_url: s.logo_url || '',
         favicon_url: s.favicon_url || '',
         primary_color: s.primary_color || '#6366f1',
@@ -519,7 +519,7 @@ export default function SettingsPage() {
         offer_popup_delay: s.offer_popup_delay !== undefined ? s.offer_popup_delay : 5,
         offer_popup_layout: s.offer_popup_layout || 'split'
       })
-      setInitialCustomDomain(data.custom_domain || s.custom_domain || '')
+      setInitialCustomDomain(data.custom_domain || '')
     } catch (error: any) {
       console.error(error.message)
     } finally {
@@ -845,23 +845,44 @@ export default function SettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      if (formData.custom_domain && (plan === 'free')) {
+      const cleanCustomDomain = (formData.custom_domain || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+
+      if (cleanCustomDomain && (plan === 'free')) {
         toast.error('O recurso de Domínio Próprio é exclusivo dos planos Básico, Profissional e Premium.')
         setSaving(false)
         return
       }
 
       // Se o domínio customizado mudou, atualizamos na Vercel
-      if (formData.custom_domain !== initialCustomDomain) {
-        if (formData.custom_domain) {
+      if (cleanCustomDomain !== initialCustomDomain) {
+        if (cleanCustomDomain) {
+          // Verifica primeiro no banco se outra loja já utiliza este domínio
+          const { data: domainInUse } = await supabase
+            .from('stores')
+            .select('id')
+            .eq('custom_domain', cleanCustomDomain)
+            .neq('id', storeId)
+            .limit(1)
+
+          if (domainInUse && domainInUse.length > 0) {
+            toast.error('Este domínio personalizado já está sendo usado por outra loja!')
+            setSaving(false)
+            return
+          }
+
           // Adiciona o novo domínio (e remove o antigo se houver)
           const res = await fetch('/api/domains', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              domain: formData.custom_domain,
+              domain: cleanCustomDomain,
               action: 'add',
-              oldDomain: initialCustomDomain
+              oldDomain: initialCustomDomain,
+              storeId
             })
           })
           const resData = await res.json()
@@ -870,26 +891,31 @@ export default function SettingsPage() {
             setSaving(false)
             return
           } else {
-            setInitialCustomDomain(formData.custom_domain)
+            setInitialCustomDomain(cleanCustomDomain)
           }
         } else if (initialCustomDomain) {
-          // Se o usuário removeu o domínio próprio
-          const res = await fetch('/api/domains', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              domain: initialCustomDomain,
-              action: 'remove'
+          // Se o usuário removeu o domínio próprio, tenta desvincular na Vercel sem bloquear o salvamento local
+          try {
+            const res = await fetch('/api/domains', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                domain: initialCustomDomain,
+                action: 'remove',
+                storeId
+              })
             })
-          })
-          const resData = await res.json()
-          if (!res.ok) {
-            toast.error('Erro na Vercel ao remover domínio: ' + (resData.error || 'Não foi possível remover.'))
-            setSaving(false)
-            return
-          } else {
-            setInitialCustomDomain('')
+            const resData = await res.json().catch(() => ({}))
+            if (!res.ok) {
+              console.warn('Aviso ao remover domínio da Vercel:', resData.error)
+              toast('Domínio desvinculado desta loja. Se necessário, remova-o também no painel da Vercel.', { icon: '⚠️' })
+            } else if (resData.warning) {
+              toast(resData.warning, { icon: '⚠️' })
+            }
+          } catch (domainErr) {
+            console.warn('Falha ao contatar API de domínios na remoção:', domainErr)
           }
+          setInitialCustomDomain('')
         }
       }
 
@@ -917,6 +943,7 @@ export default function SettingsPage() {
       const mergedSettings = {
         ...(currentStore?.settings || {}),
         ...formData,
+        custom_domain: cleanCustomDomain,
         hero_image_url: syncedHeroImageUrl,
         hero_image_mobile_url: syncedHeroImageMobileUrl
       }
@@ -925,7 +952,7 @@ export default function SettingsPage() {
         .from('stores')
         .update({
           name: formData.name,
-          custom_domain: formData.custom_domain || null,
+          custom_domain: cleanCustomDomain || null,
           settings: mergedSettings
         })
         .eq('id', storeId)
